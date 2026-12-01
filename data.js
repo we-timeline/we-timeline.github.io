@@ -177,3 +177,27 @@ const TRAITS = [
   { era: 9, text: "Mass protests over policing and race" },
   { era: 9, text: "An election result is challenged, and rioters storm the Capitol", tag: "DEMOCRACY" }
 ];
+
+// ===== LEVEL 5 DECK =====
+// Signature events: two per era, each showing a different trait of its era.
+// event must match an event name in ERAS exactly. trait is the trait's position (1, 2, 3...) among its era's traits above.
+const EVENT_DECK = [
+  { era: 1, event: "Jamestown founded", trait: 2 },
+  { era: 1, event: "Virginia Slave Codes", trait: 3 },
+  { era: 2, event: "Stamp Act", trait: 1 },
+  { era: 2, event: "Constitutional Convention", trait: 3 },
+  { era: 3, event: "Louisiana Purchase", trait: 1 },
+  { era: 3, event: "Trail of Tears", trait: 2 },
+  { era: 4, event: "Kansas-Nebraska Act", trait: 1 },
+  { era: 4, event: "13th, 14th, 15th Amendments", trait: 3 },
+  { era: 5, event: "Chinese Exclusion Act", trait: 2 },
+  { era: 5, event: "Plessy v. Ferguson", trait: 4 },
+  { era: 6, event: "Stock market crash", trait: 2 },
+  { era: 6, event: "New Deal begins", trait: 3 },
+  { era: 7, event: "Truman Doctrine", trait: 1 },
+  { era: 7, event: "Montgomery Bus Boycott", trait: 2 },
+  { era: 8, event: "Reagan elected", trait: 1 },
+  { era: 8, event: "September 11 attacks", trait: 4 },
+  { era: 9, event: "COVID-19 pandemic", trait: 1 },
+  { era: 9, event: "January 6", trait: 3 }
+];

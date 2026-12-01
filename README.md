@@ -10,7 +10,7 @@ A practice-and-check app for the "WE" American history timeline booklet. Student
 | 2 · Place | Put the eras in order on the timeline, years given | Built, open |
 | 3 · Boundaries | Put the years back on the lines between eras, with decoy years | Built, open |
 | 4 · Traits | Sort each defining trait into its era | Built, hidden until the traits are final |
-| 5 · Events | Place an anchor event in its era, then pick the trait it shows (no dates on the cards) | Later |
+| 5 · Events | Place an anchor event in its era, then pick the trait it shows (no dates on the cards) | Built, hidden until it opens |
 | 6 · All events | Every anchor event, including the ones near the lines between eras | Later |
 | 7 · Rebuild | Rebuild the whole timeline from blank | Later |
 
@@ -23,7 +23,7 @@ All 69 anchor events are already in `data.js`, so Levels 5–7 can be built on t
 - Practice rounds use `TRAITS_PER_ROUND` traits (12), favoring traits the student hasn't mastered yet. A trait is mastered once it's placed right on the first check of a round. Students see a meter ("18 of 30 traits mastered").
 - Once all traits are mastered, a **full round** opens: every trait at once. One clean full round finishes Level 4 and opens Level 5. Clean 12-trait rounds don't count toward opening the next level.
 - Checks use every trait.
-- Level 4 is built but hidden from students. To open it: in `app.js`, change `built: false /* L4 */` to `built: true` on the Level 4 line, then raise `OPEN_UP_TO` to 4.
+- Level 4 is built but hidden from students. To open it: in `app.js`, change `built: false /* L4 */` to `built: true` on the Level 4 line, then raise `OPEN_UP_TO` to 4. Open Level 5 the same way when it's time (it needs Level 4 open first).
 - The warm-up before Level 4 chains start year, then name, then description for three eras.
 
 ## Files
@@ -145,6 +145,15 @@ Rivers the otter is the app's guide. The poses are in `img/rivers/`, one file pe
 | Teacher tools | `books` |
 
 Jump and cheer appear only on clean runs, so students learn what they mean. Confetti is skipped when a computer is set to reduce motion. Spare poses for later levels: `globe`, `idea`, `gasp`, `point`, `walk`, `bye`.
+
+## Level 5 · Events
+
+- The deck is `EVENT_DECK` near the bottom of `data.js`: two signature events per era, each paired with the trait it shows (the trait's position among its era's traits).
+- Students drag an event into an era, then pick which of that era's traits it shows. Cards show the event and what happened, never the date. The date appears once the event is placed correctly.
+- On a check of their answers: a wrong era sends the event back to the pile; a right era with the wrong trait stays in place so the student can pick again.
+- Same mastery rules as Level 4: practice rounds of `EVENTS_PER_ROUND` (9) favor unmastered events, an event is mastered when era and trait are both right on the first check, and one clean full round of the whole deck finishes Level 5.
+- The warm-up before Level 5 adds a trait step: start year, name, description, then which trait belongs to the era.
+- To open Level 5: change `built: false /* L5 */` to `built: true` and raise `OPEN_UP_TO` to 5.
 
 ## Things to know about check mode
 

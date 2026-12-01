@@ -15,6 +15,8 @@ const CONFIG = {
   // Level 4: how many traits a practice round uses. Rounds favor traits a student hasn't mastered yet.
   // A trait is mastered once it's placed right on the first check. Checks and full rounds use every trait.
   TRAITS_PER_ROUND: 12,
+  // Level 5: how many events a practice round uses. Same mastery rules as Level 4.
+  EVENTS_PER_ROUND: 9,
   // Teachers and their hours. Students pick a teacher first, then one of that teacher's hours.
   // Each code must match a code in TEACHERS in apps-script/Code.gs. Update this list each school year.
   TEACHERS: [
@@ -31,7 +33,7 @@ const LEVELS = [
   { n: 3, title: "Boundaries", task: "Put the years back on the lines between eras. Watch for decoys.", built: true },
   // needs: clean runs that open the next level (default CLEAN_RUNS_TO_UNLOCK). On Level 4 only a full round counts.
   { n: 4, title: "Traits", task: "Sort each defining trait into the era it belongs to.", built: false /* L4 */, needs: 1 },
-  { n: 5, title: "Events", task: "Place an anchor event in its era, then pick the trait it shows.", built: false },
+  { n: 5, title: "Events", task: "Place an anchor event in its era, then pick the trait it shows.", built: false /* L5 */, needs: 1 },
   { n: 6, title: "All events", task: "Every anchor event, including the ones near the lines between eras.", built: false },
   { n: 7, title: "Rebuild", task: "Rebuild the whole timeline from blank.", built: false }
 ];
@@ -70,13 +72,18 @@ let progress = loadProgress();
 const cleanRuns = n => progress.clean[n] || 0;
 const need = n => (LEVELS[n - 1] && LEVELS[n - 1].needs) || CONFIG.CLEAN_RUNS_TO_UNLOCK;
 // Level 4 mastery is kept by trait text, so rewording a trait asks students to master it again.
-const masteredSet = () => new Set(progress.mastered[4] || []);
-const masteredCount = () => { const m = masteredSet(); return TRAITS.filter(t => m.has(t.text)).length; };
-const allMastered = () => masteredCount() === TRAITS.length;
-function meterHTML() {
-  const have = masteredCount(), all = TRAITS.length;
-  return `<span class="meter" role="img" aria-label="${have} of ${all} traits mastered"><i style="width:${(have / all) * 100}%"></i></span> <b>${have} of ${all}</b> traits mastered`;
+// Levels 4 and 5 are decks: short rounds to practice, one full round as proof.
+const isDeck = n => n === 4 || n === 5;
+const deckKeys = n => (n === 4 ? TRAITS.map(t => t.text) : EVENT_DECK.map(d => d.event));
+const deckNoun = n => (n === 4 ? "traits" : "events");
+const masteredSet = (n = 4) => new Set(progress.mastered[n] || []);
+const masteredCount = (n = 4) => { const m = masteredSet(n); return deckKeys(n).filter(k => m.has(k)).length; };
+const allMastered = (n = 4) => masteredCount(n) === deckKeys(n).length;
+function meterHTML(n = 4) {
+  const have = masteredCount(n), all = deckKeys(n).length;
+  return `<span class="meter" role="img" aria-label="${have} of ${all} ${deckNoun(n)} mastered"><i style="width:${(have / all) * 100}%"></i></span> <b>${have} of ${all}</b> ${deckNoun(n)} mastered`;
 }
+const eraTraits = n => TRAITS.filter(t => t.era === n);
 const capped = n => !CONFIG.PREVIEW_OPEN_ALL && n > CONFIG.OPEN_UP_TO;
 const earned = n => n === 1 || progress.unlockAll || CONFIG.PREVIEW_OPEN_ALL || cleanRuns(n - 1) >= need(n - 1);
 // A level closed by two missed warm-ups stays closed until one new clean run of the level named.
@@ -127,7 +134,7 @@ function route() {
     const n = +m[1];
     return n > 1 && !warmedUp[n] ? startWarmup(n) : startGame(n, "practice");
   }
-  if (h === "full-4" && built(4) && isOpen(4)) return !warmedUp[4] ? startWarmup(4, [], true) : startGame(4, "practice", null, true);
+  if ((m = h.match(/^full-([45])$/)) && built(+m[1]) && isOpen(+m[1])) { const n = +m[1]; return !warmedUp[n] ? startWarmup(n, [], true) : startGame(n, "practice", null, true); }
   if ((m = h.match(/^check-(\d)$/)) && built(+m[1])) return checkIntro(+m[1]);
   if (h === "teacher") return renderTeacher();
   renderHome();
@@ -149,11 +156,11 @@ function renderHome() {
     if (!l.built) status = "Coming later in the year.";
     else if (capped(l.n)) status = "Coming soon. Your teacher will open this level.";
     else if (r) { status = `Closed for a refresh. One clean run of Level ${r.level} reopens it.`; action = `<div><a class="btn ghost" href="#practice-${r.level}">Practice Level ${r.level}</a></div>`; }
-    else if (!open && l.n === 5) status = `Opens after one clean full round of Level 4.`;
+    else if (!open && (l.n === 5 || l.n === 6)) status = `Opens after one clean full round of Level ${l.n - 1}.`;
     else if (!open) status = `Opens after ${need(l.n - 1)} clean runs of Level ${l.n - 1}. Now: ${cleanRuns(l.n - 1)} ${pips(cleanRuns(l.n - 1), need(l.n - 1))}`;
-    else if (l.n === 4) status = `${meterHTML()}<br>Full round: ${cleanRuns(4) ? "done" : allMastered() ? "ready" : "opens when all traits are mastered"}`;
+    else if (isDeck(l.n)) status = `${meterHTML(l.n)}<br>Full round: ${cleanRuns(l.n) ? "done" : allMastered(l.n) ? "ready" : `opens when all ${deckNoun(l.n)} are mastered`}`;
     else status = `Clean runs: ${cleanRuns(l.n)} ${pips(Math.min(cleanRuns(l.n), need(l.n)), need(l.n))}`;
-    if (open) action = `<div class="btn-row"><a class="btn" href="#practice-${l.n}">Practice</a>${l.n === 4 && allMastered() ? `<a class="btn ghost" href="#full-4">Full round</a>` : ""}</div>`;
+    if (open) action = `<div class="btn-row"><a class="btn" href="#practice-${l.n}">Practice</a>${isDeck(l.n) && allMastered(l.n) ? `<a class="btn ghost" href="#full-${l.n}">Full round</a>` : ""}</div>`;
     const isHere = here && here.n === l.n;
     const marker = isHere ? `<div class="here">${rivers("hike")}<span>You are here</span></div>` : "";
     return `<article class="rung ${open ? "" : "locked"} ${isHere ? "is-here" : ""}">${marker}<div class="num">${l.n}</div><h3>${l.title}</h3><p class="task">${l.task}</p><p class="status">${status}</p>${action}</article>`;
@@ -175,11 +182,13 @@ function startGame(level, mode, who, full) {
   W = null;
   let tokens, zones;
   if (level === 4) {
-    const pool = TRAITS.map((t, i) => ({ id: "t" + i, trait: t, era: eraOf(t.era), answer: "e" + t.era }));
-    const m = masteredSet();
-    // Unmastered traits come first, then mastered ones fill the round.
-    tokens = mode === "check" || full ? shuffle(pool)
-      : shuffle([...shuffle(pool.filter(p => !m.has(p.trait.text))), ...shuffle(pool.filter(p => m.has(p.trait.text)))].slice(0, CONFIG.TRAITS_PER_ROUND));
+    const pool = TRAITS.map((t, i) => ({ id: "t" + i, key: t.text, trait: t, era: eraOf(t.era), answer: "e" + t.era }));
+    tokens = deckRound(4, pool, mode, full, CONFIG.TRAITS_PER_ROUND);
+    zones = ERAS.map(e => "e" + e.n);
+  } else if (level === 5) {
+    const pool = EVENT_DECK.map((d, i) => ({ id: "v" + i, key: d.event, ev: eraOf(d.era).events.find(x => x.event === d.event),
+      era: eraOf(d.era), answer: "e" + d.era, traitIdx: d.trait - 1 }));
+    tokens = deckRound(5, pool, mode, full, CONFIG.EVENTS_PER_ROUND);
     zones = ERAS.map(e => "e" + e.n);
   } else if (level === 3) {
     const decoys = shuffle(DECOY_POOL).slice(0, CONFIG.DECOYS_PER_ROUND);
@@ -193,16 +202,23 @@ function startGame(level, mode, who, full) {
   }
   G = { level, mode, tokens, zones, place: {}, locked: {}, missed: {}, selected: null, checks: 0, done: false,
         who: who || null, startedAt: Date.now(), result: null, msg: "",
-        hints: {}, openHint: null, hinted: false, full: !!full };
+        hints: {}, openHint: null, hinted: false, full: !!full, pick: {}, traitMiss: {} };
   tokens.forEach(t => (G.place[t.id] = null));
   renderGame();
+}
+// Unmastered cards come first, then mastered ones fill the round. Checks and full rounds use the whole deck.
+function deckRound(n, pool, mode, full, size) {
+  if (mode === "check" || full) return shuffle(pool);
+  const m = masteredSet(n);
+  return shuffle([...shuffle(pool.filter(p => !m.has(p.key))), ...shuffle(pool.filter(p => m.has(p.key)))].slice(0, size));
 }
 const tok = id => G.tokens.find(t => t.id === id);
 const inZone = z => G.tokens.find(t => G.place[t.id] === z);
 // Level 4 eras are bins that hold many traits, so its goal counts cards, not spots.
-const isBins = () => G.level === 4;
+const isBins = () => isDeck(G.level);
 const goal = () => (isBins() ? G.tokens.length : G.zones.length);
-const placedCount = () => (isBins() ? G.tokens.filter(t => G.place[t.id]).length : G.zones.filter(z => inZone(z)).length);
+// On Level 5 a card counts as done once it's in an era and has a trait picked.
+const placedCount = () => (isBins() ? G.tokens.filter(t => G.place[t.id] && (G.level !== 5 || G.pick[t.id] != null)).length : G.zones.filter(z => inZone(z)).length);
 
 function move(id, zone) {
   if (G.done || G.locked[id]) return;
@@ -211,6 +227,7 @@ function move(id, zone) {
     if (occ && G.locked[occ.id]) return;
     if (occ && occ.id !== id) G.place[occ.id] = G.place[id]; // swap, or back to the pile
   }
+  if (G.place[id] !== zone) { delete G.pick[id]; delete G.traitMiss[id]; }
   G.place[id] = zone;
   delete G.missed[id];
   G.selected = null;
@@ -223,6 +240,17 @@ function tokenHTML(t) {
   const cls = [G.selected === t.id && "selected", G.locked[t.id] && "locked", G.missed[t.id] && "missed"].filter(Boolean).join(" ");
   const attrs = `data-token="${t.id}" ${G.locked[t.id] || G.done ? 'aria-disabled="true"' : ""}`;
   if (G.level === 3) return `<button type="button" class="chip year ${cls}" ${attrs}>${t.year}</button>`;
+  if (G.level === 5) {
+    const res = G.result && G.result.byToken ? G.result.byToken[t.id] : null;
+    const right = eraTraits(t.era.n)[t.traitIdx];
+    let verdict = "";
+    if (res) verdict = res.ok ? `<span class="verdict right">Correct · ${esc(t.ev.date)}</span>`
+      : res.eraOk ? `<span class="verdict wrong">Right era, different trait: “${esc(right.text)}”</span>`
+      : `<span class="verdict wrong">Belongs to Era ${t.era.n} · ${esc(t.era.name)}, showing “${esc(right.text)}”</span>`;
+    const shown = G.locked[t.id] ? `<span class="ev-date">${esc(t.ev.date)}</span><span class="ev-trait">Shows: ${esc(right.text)}</span>` : "";
+    const note = G.traitMiss[t.id] && !G.locked[t.id] ? `<span class="verdict wrong">Right era. Pick a different trait.</span>` : "";
+    return `<button type="button" class="card event ${cls} ${res ? (res.ok ? "res-right" : "res-wrong") : ""}" ${attrs}><span class="ev-name">${esc(t.ev.event)}</span><span class="ev-what">${esc(t.ev.what)}</span>${shown}${note}${verdict}</button>`;
+  }
   if (G.level === 4) {
     const th = t.trait.tag && THEMES[t.trait.tag];
     const tag = th ? `<span class="theme-tag" style="--theme:${th.color}">${th.label}</span>` : "";
@@ -286,7 +314,7 @@ function renderGame() {
   const isCheck = G.mode === "check";
   const pile = G.tokens.filter(t => !G.place[t.id]);
   const pileHTML = `<aside class="pile" data-bank>
-      <h3>${["Era names", "Eras", "Years", "Traits"][G.level - 1]} <span>${pile.length} left</span></h3>
+      <h3>${["Era names", "Eras", "Years", "Traits", "Events"][G.level - 1]} <span>${pile.length} left</span></h3>
       ${G.level === 3 && !isCheck ? caughtHTML() : ""}
       <div class="pile-list ${G.level === 3 ? "years" : ""}">${pile.map(pileItemHTML).join("") || `<p class="pile-empty">${G.done ? "All placed." : "All placed. Drag one back here to take it out."}</p>`}</div>
     </aside>`;
@@ -301,12 +329,13 @@ function renderGame() {
         <p class="desc">${!isCheck && !solved && hintStep(e.n) >= 3 ? highlight(e.desc, HINTS[e.n].pair.words) : esc(e.desc)}${solved ? `<span class="meta">Era ${e.n} · ${years(e)}</span>` : ""}</p>
         ${markHTML(z)}</div>`;
     }).join("");
-  } else if (G.level === 4) {
+  } else if (isBins()) {
     rows = G.zones.map(z => {
       const e = eraOf(+z.slice(1)), inBin = G.tokens.filter(t => G.place[t.id] === z);
+      const items = inBin.map(t => G.level === 5 ? `<div class="ev-item">${tokenHTML(t)}${pickerHTML(t)}</div>` : tokenHTML(t)).join("");
       return `<div class="bin" style="--era:var(--e${e.n})">
         <div class="bin-tag"><b>ERA ${e.n}</b><span>${esc(e.name)}</span></div>
-        <div class="bin-drop" data-zone="${z}" role="button" tabindex="${G.done ? -1 : 0}" aria-label="Era ${e.n}, ${esc(e.name)}">${inBin.map(tokenHTML).join("") || `<span class="slot-hint">Drop traits here</span>`}</div>
+        <div class="bin-drop" data-zone="${z}" role="button" tabindex="${G.done ? -1 : 0}" aria-label="Era ${e.n}, ${esc(e.name)}">${items || `<span class="slot-hint">Drop ${deckNoun(G.level)} here</span>`}</div>
       </div>`;
     }).join("");
   } else if (G.level === 3) {
@@ -332,7 +361,8 @@ function renderGame() {
     `Drag each <b>era name</b> onto the description it matches. You can also click a name, then click a description.`,
     `Drag each era onto its place on the timeline. The years are there to help. You can also click an era, then click a spot.`,
     `Put a year on each line between eras. Each line is where one era ends and the next begins. <b>Some years in the pile are decoys</b> and belong on no line.`,
-    `Drag each <b>trait</b> into the era it defines. An era can hold more than one trait, and some eras may get none this round. You can also click a trait, then click an era.`
+    `Drag each <b>trait</b> into the era it defines. An era can hold more than one trait, and some eras may get none this round. You can also click a trait, then click an era.`,
+    `Drag each <b>event</b> into its era, then pick the trait it shows. There are no dates on the cards: reason from what happened. An era can hold more than one event.`
   ][G.level - 1];
 
   let bar;
@@ -340,7 +370,8 @@ function renderGame() {
   else if (G.done) bar = finishBar();
   else {
     const ready = n === total;
-    const msg = G.msg || (ready ? `All ${total} placed.` : `${n} of ${total} placed.${isCheck ? "" : ` Place all ${total} to check.`}`);
+    const unpicked = G.level === 5 ? G.tokens.filter(t => G.place[t.id] && G.pick[t.id] == null).length : 0;
+    const msg = G.msg || (ready ? `All ${total} placed.` : `${n} of ${total} ${G.level === 5 ? "done" : "placed"}.${unpicked ? ` Pick a trait for ${unpicked === 1 ? "the event" : `each of the ${unpicked} events`} you've placed.` : isCheck ? "" : ` Place all ${total} to check.`}`);
     const btn = isCheck
       ? `<button class="btn" id="submit-btn" ${ready ? "" : "disabled"}>Submit</button>`
       : `<button class="btn" id="check-btn" ${ready ? "" : "disabled"}>Check my answers</button>`;
@@ -374,12 +405,20 @@ function renderGame() {
   if (G.selected) { const s = document.querySelector(`[data-token="${G.selected}"]`); if (s) s.focus({ preventScroll: true }); }
 }
 
+// Level 5: once an event sits in an era, pick which of that era's traits it shows.
+function pickerHTML(t) {
+  if (G.done || G.locked[t.id]) return "";
+  const opts = eraTraits(+G.place[t.id].slice(1)).map((tr, i) =>
+    `<button type="button" class="pick ${G.pick[t.id] === i ? "on" : ""}" data-pick="${t.id}:${i}" aria-pressed="${G.pick[t.id] === i}">${esc(tr.text)}</button>`).join("");
+  return `<div class="picker" data-picker><p>Which trait does it show?</p>${opts}</div>`;
+}
 function caughtHTML() {
   const caught = G.tokens.filter(t => t.decoy && G.caught && G.caught[t.id]);
   if (!caught.length) return "";
   return `<div class="caught"><p class="caught-head">Decoys you found</p>${caught.map(t => `<p>${decoyNote(t)}</p>`).join("")}</div>`;
 }
 function tipsHTML() {
+  if (G.level === 5) return `<div class="tips"><p class="meter-line">${G.full ? `<b>Full round:</b> all ${EVENT_DECK.length} events. Get every era and trait right on your first check to finish Level 5.` : meterHTML(5) + `. Each round favors events you haven't mastered yet. An event is mastered when its era and trait are both right on your first check.`}</p><p><b>Stuck?</b> Ask what the event changed: who held power, who belonged, how people lived. Then ask which era's traits describe that change. If the era is right but the trait isn't, the event stays put so you can pick again.</p></div>`;
   if (G.level === 4) return `<div class="tips"><p class="meter-line">${G.full ? `<b>Full round:</b> all ${TRAITS.length} traits. Get every one right on your first check to finish Level 4.` : meterHTML() + `. Each round favors traits you haven't mastered yet. A trait is mastered when you place it right on your first check.`}</p><p><b>Stuck?</b> No trait uses a word from its era's name, so look for the meaning, not a matching word. Ask what the trait is about: who holds power, who belongs, how people live and work. Then ask when that changed.</p><p>The colored tags show which of our units the trait connects to. They don't tell you the era.</p></div>`;
   if (G.level === 3) return `<div class="tips"><p><b>Stuck?</b> Start with the first and last lines. Then ask of each year: did an era end or begin that year, or did something happen in the middle of one?</p><p>The decoys are years of real anchor events that happened inside an era. If you know what happened that year, you can rule it out.</p></div>`;
   const start = G.level === 1
@@ -398,21 +437,22 @@ function practiceCheck() {
   G.tokens.forEach(t => {
     const z = G.place[t.id];
     if (!z || G.locked[t.id]) return;
+    if (G.level === 5 && z === t.answer && G.pick[t.id] !== t.traitIdx) { wrong++; delete G.pick[t.id]; G.traitMiss[t.id] = true; return; }
     if (z === t.answer) G.locked[t.id] = true;
     else { wrong++; G.place[t.id] = null; G.missed[t.id] = true; if (t.decoy) (G.caught = G.caught || {})[t.id] = true; }
   });
-  if (G.level === 4 && G.checks === 1) {
-    const before = masteredCount(), m = masteredSet();
-    G.tokens.forEach(t => { if (G.locked[t.id]) m.add(t.trait.text); });
-    progress.mastered[4] = [...m]; saveProgress();
-    G.newlyMastered = masteredCount() - before;
+  if (isDeck(G.level) && G.checks === 1) {
+    const before = masteredCount(G.level), m = masteredSet(G.level);
+    G.tokens.forEach(t => { if (G.locked[t.id]) m.add(t.key); });
+    progress.mastered[G.level] = [...m]; saveProgress();
+    G.newlyMastered = masteredCount(G.level) - before;
   }
   const total = goal(), right = G.tokens.filter(t => G.locked[t.id]).length;
   if (right === total) {
     G.done = true;
     G.clean = G.checks === 1 && !G.hinted;
     // On Level 4, only a clean full round counts toward opening the next level.
-    if (G.clean && G.level === 4 && !G.full) { G.cleanRound = true; G.clean = false; }
+    if (G.clean && isDeck(G.level) && !G.full) { G.cleanRound = true; G.clean = false; }
     if (G.clean) {
       progress.clean[G.level] = cleanRuns(G.level) + 1;
       Object.keys(progress.refresh).forEach(n => { if (progress.refresh[n].level === G.level) { delete progress.refresh[n]; progress.misses[n] = 0; G.reopened = +n; } });
@@ -422,14 +462,17 @@ function practiceCheck() {
       G.opened = !!(nx && nx.built && !capped(nx.n) && cleanRuns(G.level) === need(G.level));
     }
   } else {
-    G.msg = `<b>${right} of ${total} right.</b> ${wrong === 1 ? "The other one went" : `The other ${wrong} went`} back to the pile.`;
+    const back = G.tokens.filter(t => G.missed[t.id]).length, stay = G.level === 5 ? G.tokens.filter(t => G.traitMiss[t.id] && !G.locked[t.id]).length : 0;
+    G.msg = stay
+      ? `<b>${right} of ${total} right.</b> ${back ? `${back} went back to the pile. ` : ""}${stay === 1 ? "One event is in the right era" : `${stay} events are in the right era`} but ${stay === 1 ? "needs" : "need"} a different trait.`
+      : `<b>${right} of ${total} right.</b> ${wrong === 1 ? "The other one went" : `The other ${wrong} went`} back to the pile.`;
   }
   G.selected = null;
   renderGame();
-  if (G.clean || G.cleanRound) confetti(G.opened || G.reopened || (G.clean && G.level === 4));
+  if (G.clean || G.cleanRound) confetti(G.opened || G.reopened || (G.clean && isDeck(G.level)));
 }
 function finishBar() {
-  if (G.level === 4) return traitsFinishBar();
+  if (isDeck(G.level)) return deckFinishBar();
   const need_ = need(G.level), have = cleanRuns(G.level), next = LEVELS[G.level];
   let line1;
   const all = goal();
@@ -447,23 +490,23 @@ function finishBar() {
     <div class="btn-row"><button class="btn" data-go="again">Play again</button><button class="btn ghost" data-go="home">All levels</button></div></div>`;
 }
 
-function traitsFinishBar() {
-  const all = goal(), next = LEVELS[4];
+function deckFinishBar() {
+  const all = goal(), lv = G.level, next = LEVELS[lv], noun = deckNoun(lv);
   let line1, line2, buttons = `<button class="btn" data-go="again">Play again</button>`, pose;
   if (G.full && G.clean) {
-    line1 = `<b>Clean full round.</b> All ${all} traits right on the first check. You've finished Level 4.`;
+    line1 = `<b>Clean full round.</b> All ${all} ${noun} right on the first check. You've finished Level ${lv}.`;
     line2 = next.built && !capped(next.n) ? `<b>Level ${next.n} is open.</b>` : `Level ${next.n} opens later in the year.`;
     pose = "cheer";
   } else if (G.full) {
-    line1 = `<b>All ${all} in place</b> after ${G.checks} checks. The full round needs every trait right on the first check.`;
+    line1 = `<b>All ${all} in place</b> after ${G.checks} checks. The full round needs every one right on the first check.`;
     line2 = `Try the full round again when you're ready.`;
     buttons = `<button class="btn" data-go="full">Full round again</button><button class="btn ghost" data-go="again">Practice round</button>`;
     pose = "books";
   } else {
     line1 = G.cleanRound ? `<b>Clean round.</b> All ${all} right on the first check.` : `<b>All ${all} in place</b> after ${G.checks} checks.`;
-    if (G.newlyMastered) line1 += ` ${G.newlyMastered === 1 ? "One new trait" : G.newlyMastered + " new traits"} mastered.`;
-    line2 = allMastered() ? `${meterHTML()}. <b>You're ready for the full round:</b> all ${TRAITS.length} traits, right on the first check.` : meterHTML() + ".";
-    if (allMastered()) buttons = `<button class="btn" data-go="full">Start the full round</button><button class="btn ghost" data-go="again">Practice round</button>`;
+    if (G.newlyMastered) line1 += ` ${G.newlyMastered === 1 ? `One new ${noun.slice(0, -1)}` : `${G.newlyMastered} new ${noun}`} mastered.`;
+    line2 = allMastered(lv) ? `${meterHTML(lv)}. <b>You're ready for the full round:</b> all ${deckKeys(lv).length} ${noun}, right on the first check.` : meterHTML(lv) + ".";
+    if (allMastered(lv)) buttons = `<button class="btn" data-go="full">Start the full round</button><button class="btn ghost" data-go="again">Practice round</button>`;
     pose = G.cleanRound ? "jump" : "books";
   }
   return `<div class="actionbar ${G.clean || G.cleanRound ? "celebrate" : ""}">${rivers(pose, G.clean || G.cleanRound ? "big" : "")}<p class="msg" aria-live="polite">${line1}<br>${line2}</p>
@@ -507,9 +550,9 @@ function submitCheck() {
   let score = 0;
   if (isBins()) {
     G.tokens.forEach(t => {
-      const ok = G.place[t.id] === t.answer;
+      const eraOk = G.place[t.id] === t.answer, ok = eraOk && (G.level !== 5 || G.pick[t.id] === t.traitIdx);
       if (ok) score++;
-      byToken[t.id] = { ok, got: G.place[t.id] ? +G.place[t.id].slice(1) : null };
+      byToken[t.id] = { ok, eraOk, got: G.place[t.id] ? +G.place[t.id].slice(1) : null };
     });
   } else {
     G.zones.forEach(z => {
@@ -522,7 +565,9 @@ function submitCheck() {
   G.result = { byZone, byToken, score, total: goal(), seconds, send: CONFIG.SHEET_URL ? "sending" : "none" };
   G.done = true; G.selected = null;
   renderGame(); window.scrollTo(0, 0);
-  const detail = isBins()
+  const detail = G.level === 5
+    ? (G.tokens.filter(t => !byToken[t.id].ok).map(t => `${t.ev.event}: ${byToken[t.id].eraOk ? "right era, wrong trait" : `placed Era ${byToken[t.id].got}, belongs to Era ${t.era.n}`}`).join("; ") || "All right")
+    : isBins()
     ? (G.tokens.filter(t => !byToken[t.id].ok).map(t => `"${t.trait.text}": placed Era ${byToken[t.id].got}, belongs to Era ${t.era.n}`).join("; ") || "All right")
     : G.level === 3
     ? G.zones.map(z => `${BOUNDARIES[+z.slice(1)]}: ${byZone[z].ok ? "right" : "placed " + byZone[z].got}`).join("; ")
@@ -552,7 +597,7 @@ function resultPanel() {
     <div class="result-grid"><div class="score">${r.score} / ${r.total}</div>
       <dl><dt>Name</dt><dd>${esc(G.who.name)}</dd><dt>Teacher</dt><dd>${esc(G.who.teacher)}</dd><dt>Hour</dt><dd>${esc(G.who.hour)}</dd><dt>Level</dt><dd>${G.level} · ${LEVELS[G.level - 1].title}</dd><dt>Time</dt><dd>${m}:${String(s).padStart(2, "0")}</dd></dl></div>
     ${note}
-    <p class="small" style="margin-top:12px">${isBins() ? "Each trait below is marked. The ones you missed show the era they belong to." : "Each row below is marked. The ones you missed show the right answer."}</p>
+    <p class="small" style="margin-top:12px">${isBins() ? `Each ${deckNoun(G.level).slice(0, -1)} below is marked. The ones you missed show where they belong.` : "Each row below is marked. The ones you missed show the right answer."}</p>
   </div>${rivers(r.send === "failed" ? "think" : "laptop")}</section>`;
 }
 
@@ -568,9 +613,12 @@ function warmupSteps(n, e) {
   const desc = { kind: "desc", from: 1, answer: e.n, options: shuffle([e, ...shuffle(ERAS.filter(x => x !== e)).slice(0, 3)]).map(x => x.n),
                  ask: `Which description goes with ${esc(e.name)}?` };
   const start = { kind: "start", from: 3, answer: e.n, options: ERAS.map(x => x.n), ask: `What year does Era ${e.n} begin?` };
+  const own = shuffle(eraTraits(e.n))[0], others = shuffle(TRAITS.filter(t => t.era !== e.n)).slice(0, 3);
+  const trait = { kind: "trait", from: 4, answer: TRAITS.indexOf(own), options: shuffle([own, ...others]).map(t => TRAITS.indexOf(t)), ask: `Which trait belongs to Era ${e.n}?` };
   if (n === 2) return [name];
   if (n === 3) return [name, desc];
-  return [start, name, desc];
+  if (n === 4) return [start, name, desc];
+  return [start, name, desc, trait];
 }
 function startWarmup(n, avoid = [], full = false) {
   G = null;
@@ -583,8 +631,9 @@ function anchorHTML(n, e) {
   return `<div class="wu-anchor era" style="--era:var(--e${e.n})"><b>ERA ${e.n}</b></div>`;
 }
 function optionLabel(step, k) {
-  const x = eraOf(k);
+  const x = eraOf(k) || {};
   if (step.kind === "name") return esc(x.name);
+  if (step.kind === "trait") return esc(TRAITS[k].text);
   if (step.kind === "start") return String(x.start);
   return esc(x.desc);
 }
@@ -760,6 +809,13 @@ document.addEventListener("click", e => {
     return renderGame();
   }
   if (e.target.closest("[data-hint-box]")) return;
+  const pk = e.target.closest("[data-pick]");
+  if (pk) {
+    const [id, i] = pk.dataset.pick.split(":");
+    G.pick[id] = +i; delete G.traitMiss[id]; G.msg = ""; G.selected = null;
+    return renderGame();
+  }
+  if (e.target.closest("[data-picker]")) return;
   const t = e.target.closest("[data-token]");
   if (t && !G.locked[t.dataset.token]) {
     const id = t.dataset.token;
