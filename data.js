@@ -135,3 +135,45 @@ const HINTS = {
   9: { pair:  { ask: "The present means now. Which description is talking about you?", words: ["you are living in"] },
        place: { ask: "The present is now. Where is now on a timeline?", event: "COVID-19 pandemic", date: "2020" } }
 };
+
+// ===== TRAITS (Level 4) =====
+// The defining characteristics of each era. DRAFT: wording not final.
+// Rule: no trait uses a word from its era's name, so it can't be matched by keyword.
+// tag (optional): the course unit the trait shows. Colors match the booklet's unit lanes.
+const THEMES = {
+  DEMOCRACY: { label: "DEMOCRACY", color: "#FCE5D6" },
+  EQUALITY: { label: "EQUALITY", color: "#D7AEC2" },
+  POWER: { label: "POWER", color: "#FFE699" }
+};
+const TRAITS = [
+  { era: 1, text: "Native nations govern themselves long before Europeans arrive", tag: "DEMOCRACY" },
+  { era: 1, text: "English settlers build towns on land taken from Native nations" },
+  { era: 1, text: "Laws make bondage lifelong, inherited, and based on race", tag: "EQUALITY" },
+  { era: 2, text: "Colonists protest British taxes they never voted on", tag: "DEMOCRACY" },
+  { era: 2, text: "A war for independence from Britain" },
+  { era: 2, text: "Leaders write the Constitution and the Bill of Rights", tag: "POWER" },
+  { era: 3, text: "The country buys and conquers land all the way to the Pacific" },
+  { era: 3, text: "The government forces Native nations east of the Mississippi to move west", tag: "POWER" },
+  { era: 3, text: "The first women's rights convention demands equality", tag: "EQUALITY" },
+  { era: 4, text: "The fight over slavery in the West splits the country", tag: "POWER" },
+  { era: 4, text: "Union and Confederacy fight; about 750,000 die" },
+  { era: 4, text: "New amendments end slavery and make formerly enslaved people citizens", tag: "EQUALITY" },
+  { era: 5, text: "Factories and giant companies remake how Americans work" },
+  { era: 5, text: "Millions of newcomers arrive, while laws shut out the Chinese", tag: "EQUALITY" },
+  { era: 5, text: "The U.S. takes the Philippines, Puerto Rico, and Guam" },
+  { era: 5, text: "Segregation becomes law across the South", tag: "EQUALITY" },
+  { era: 6, text: "Cars, radios, and buying on credit spread in the 1920s" },
+  { era: 6, text: "Banks fail and one in four workers loses their job" },
+  { era: 6, text: "The federal government creates programs to put people back to work", tag: "POWER" },
+  { era: 6, text: "After Pearl Harbor, the U.S. fights Germany and Japan" },
+  { era: 7, text: "The U.S. and the Soviet Union compete around the world without fighting each other directly" },
+  { era: 7, text: "Black Americans boycott, march, and sue to end segregation", tag: "EQUALITY" },
+  { era: 7, text: "A long war in Vietnam divides Americans at home" },
+  { era: 8, text: "Voters elect leaders promising lower taxes and less government", tag: "POWER" },
+  { era: 8, text: "The Soviet Union collapses, leaving the U.S. as the only superpower" },
+  { era: 8, text: "The internet and worldwide trade change work and daily life" },
+  { era: 8, text: "After the September 11 attacks, the U.S. goes to war in Afghanistan and Iraq" },
+  { era: 9, text: "A pandemic closes schools and workplaces" },
+  { era: 9, text: "Mass protests over policing and race" },
+  { era: 9, text: "An election result is challenged, and rioters storm the Capitol", tag: "DEMOCRACY" }
+];

@@ -6,14 +6,23 @@ A practice-and-check app for the "WE" American history timeline booklet. Student
 
 | Level | Task | Status |
 |---|---|---|
-| 1 · Pair | Match each era's name to its description | Built |
-| 2 · Place | Put the eras in order on the timeline, years given | Built |
-| 3 · Boundaries | Put each era's start and end years back | Later |
-| 4 · Events | Sort anchor events into eras, dates shown | Later |
-| 5 · Events, no dates | Sort events using only what happened | Later |
-| 6 · Rebuild | Rebuild the whole timeline from blank | Later |
+| 1 · Pair | Match each era's name to its description | Built, open |
+| 2 · Place | Put the eras in order on the timeline, years given | Built, open |
+| 3 · Boundaries | Put the years back on the lines between eras, with decoy years | Built, open |
+| 4 · Traits | Sort each defining trait into its era | Built, hidden until the traits are final |
+| 5 · Events | Place an anchor event in its era, then pick the trait it shows (dates shown) | Later |
+| 6 · Events, no dates | Same as Level 5, with no dates | Later |
+| 7 · Rebuild | Rebuild the whole timeline from blank | Later |
 
-All 69 anchor events are already in `data.js`, so levels 4–6 can be built on the same data.
+All 69 anchor events are already in `data.js`, so Levels 5–7 can be built on the same data.
+
+## Level 4 · Traits
+
+- The traits live in `TRAITS` near the bottom of `data.js`. They are a **draft**. Rule: no trait uses a word from its era's name, so it can't be matched by keyword.
+- A trait can carry a unit tag (`DEMOCRACY`, `EQUALITY`, `POWER`). Tag colors are in `THEMES` and match the booklet's unit lanes.
+- Practice rounds use `TRAITS_PER_ROUND` traits (12) drawn from all eras. Checks use every trait.
+- Level 4 is built but hidden from students. To open it: in `app.js`, change `built: false /* L4 */` to `built: true` on the Level 4 line, then raise `OPEN_UP_TO` to 4.
+- The warm-up before Level 4 chains start year, then name, then description for three eras.
 
 ## Files
 

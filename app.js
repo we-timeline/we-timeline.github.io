@@ -12,6 +12,8 @@ const CONFIG = {
   PREVIEW_OPEN_ALL: false,
   // Level 3: how many decoy years join the 10 real boundary years each round.
   DECOYS_PER_ROUND: 6,
+  // Level 4: how many traits a practice round uses (drawn from all eras). Checks use every trait.
+  TRAITS_PER_ROUND: 12,
   // Teachers and their hours. Students pick a teacher first, then one of that teacher's hours.
   // Each code must match a code in TEACHERS in apps-script/Code.gs. Update this list each school year.
   TEACHERS: [
@@ -26,9 +28,10 @@ const LEVELS = [
   { n: 1, title: "Pair", task: "Match each era's name to its description.", built: true },
   { n: 2, title: "Place", task: "Put the eras in order on the timeline, years given.", built: true },
   { n: 3, title: "Boundaries", task: "Put the years back on the lines between eras. Watch for decoys.", built: true },
-  { n: 4, title: "Events", task: "Sort anchor events into their eras, dates shown.", built: false },
-  { n: 5, title: "Events, no dates", task: "Sort anchor events using only what happened.", built: false },
-  { n: 6, title: "Rebuild", task: "Rebuild the whole timeline from blank.", built: false }
+  { n: 4, title: "Traits", task: "Sort each defining trait into the era it belongs to.", built: false /* L4 */ },
+  { n: 5, title: "Events", task: "Place an anchor event in its era, then pick the trait it shows. Dates shown.", built: false },
+  { n: 6, title: "Events, no dates", task: "Same as Level 5, with no dates to lean on.", built: false },
+  { n: 7, title: "Rebuild", task: "Rebuild the whole timeline from blank.", built: false }
 ];
 const FIRST = ERAS[0].start, LAST = ERAS[ERAS.length - 1].end, SPAN = LAST - FIRST;
 const eraOf = n => ERAS[n - 1];
@@ -145,7 +148,7 @@ function renderHome() {
   app.innerHTML = `
     <header class="mast ${fresh ? "greet" : ""}"><h1>WE</h1><p>A timeline of American history and where you are in it</p>${hello}</header>
     ${stripHTML()}
-    <p class="strip-note">All 540 years, drawn to scale. Each colored block is one era, numbered in order. By the end of the year you'll be able to rebuild this whole strip: names, descriptions, years, and anchor events.</p>
+    <p class="strip-note">All 540 years, drawn to scale. Each colored block is one era, numbered in order. By the end of the year you'll be able to rebuild this whole strip: names, descriptions, years, defining traits, and anchor events.</p>
     <div class="ladder-head"><h2>The ladder</h2><p>A <b>clean run</b> means every answer is right on your first check, with no hints. ${CONFIG.CLEAN_RUNS_TO_UNLOCK} clean runs open the next level. From Level 2 on, each practice session starts with a short warm-up on the earlier levels.</p></div>
     <section class="ladder">${rungs}</section>
     <footer class="foot"><span>Progress is saved on this computer.</span><a href="#teacher">Teacher tools</a></footer>`;
@@ -157,7 +160,11 @@ let G = null;
 function startGame(level, mode, who) {
   W = null;
   let tokens, zones;
-  if (level === 3) {
+  if (level === 4) {
+    const pool = TRAITS.map((t, i) => ({ id: "t" + i, trait: t, era: eraOf(t.era), answer: "e" + t.era }));
+    tokens = mode === "check" ? shuffle(pool) : shuffle(pool).slice(0, CONFIG.TRAITS_PER_ROUND);
+    zones = ERAS.map(e => "e" + e.n);
+  } else if (level === 3) {
     const decoys = shuffle(DECOY_POOL).slice(0, CONFIG.DECOYS_PER_ROUND);
     tokens = [...BOUNDARIES.map((y, i) => ({ id: "y" + y, year: y, answer: "b" + i })),
               ...decoys.map(d => ({ id: "y" + d.year, year: d.year, answer: null, decoy: shuffle(d.items)[0] }))]
@@ -175,11 +182,14 @@ function startGame(level, mode, who) {
 }
 const tok = id => G.tokens.find(t => t.id === id);
 const inZone = z => G.tokens.find(t => G.place[t.id] === z);
-const placedCount = () => G.zones.filter(z => inZone(z)).length;
+// Level 4 eras are bins that hold many traits, so its goal counts cards, not spots.
+const isBins = () => G.level === 4;
+const goal = () => (isBins() ? G.tokens.length : G.zones.length);
+const placedCount = () => (isBins() ? G.tokens.filter(t => G.place[t.id]).length : G.zones.filter(z => inZone(z)).length);
 
 function move(id, zone) {
   if (G.done || G.locked[id]) return;
-  if (zone) {
+  if (zone && !isBins()) {
     const occ = inZone(zone);
     if (occ && G.locked[occ.id]) return;
     if (occ && occ.id !== id) G.place[occ.id] = G.place[id]; // swap, or back to the pile
@@ -196,6 +206,13 @@ function tokenHTML(t) {
   const cls = [G.selected === t.id && "selected", G.locked[t.id] && "locked", G.missed[t.id] && "missed"].filter(Boolean).join(" ");
   const attrs = `data-token="${t.id}" ${G.locked[t.id] || G.done ? 'aria-disabled="true"' : ""}`;
   if (G.level === 3) return `<button type="button" class="chip year ${cls}" ${attrs}>${t.year}</button>`;
+  if (G.level === 4) {
+    const th = t.trait.tag && THEMES[t.trait.tag];
+    const tag = th ? `<span class="theme-tag" style="--theme:${th.color}">${th.label}</span>` : "";
+    const res = G.result && G.result.byToken ? G.result.byToken[t.id] : null;
+    const verdict = res ? (res.ok ? ` <span class="verdict right">Correct</span>` : ` <span class="verdict wrong">Belongs to Era ${t.era.n} · ${esc(t.era.name)}</span>`) : "";
+    return `<button type="button" class="card trait ${cls} ${res ? (res.ok ? "res-right" : "res-wrong") : ""}" ${attrs}><span class="trait-text">${esc(t.trait.text)}</span>${tag}${verdict}</button>`;
+  }
   if (G.level === 1) return `<button type="button" class="chip ${cls}" ${attrs}>${esc(t.era.name)}</button>`;
   return `<button type="button" class="card ${cls}" ${attrs}><span class="card-name">${esc(t.era.name)}</span><span class="card-desc">${esc(t.era.desc)}</span></button>`;
 }
@@ -208,7 +225,7 @@ function listWords(ws) {
   return q.length < 3 ? q.join(" and ") : q.slice(0, -1).join(", ") + ", and " + q[q.length - 1];
 }
 function pileItemHTML(t) {
-  if (G.mode !== "practice" || G.done || G.level === 3) return tokenHTML(t);
+  if (G.mode !== "practice" || G.done || G.level >= 3) return tokenHTML(t);
   const n = t.era.n, open = G.openHint === n, step = hintStep(n), h = hintFor(n);
   let box = "";
   if (open) {
@@ -248,11 +265,11 @@ function markHTML(z) {
 }
 
 function renderGame() {
-  const L = LEVELS[G.level - 1], total = G.zones.length, n = placedCount();
+  const L = LEVELS[G.level - 1], total = goal(), n = placedCount();
   const isCheck = G.mode === "check";
   const pile = G.tokens.filter(t => !G.place[t.id]);
   const pileHTML = `<aside class="pile" data-bank>
-      <h3>${["Era names", "Eras", "Years"][G.level - 1]} <span>${pile.length} left</span></h3>
+      <h3>${["Era names", "Eras", "Years", "Traits"][G.level - 1]} <span>${pile.length} left</span></h3>
       ${G.level === 3 && !isCheck ? caughtHTML() : ""}
       <div class="pile-list ${G.level === 3 ? "years" : ""}">${pile.map(pileItemHTML).join("") || `<p class="pile-empty">${G.done ? "All placed." : "All placed. Drag one back here to take it out."}</p>`}</div>
     </aside>`;
@@ -266,6 +283,14 @@ function renderGame() {
         ${slotHTML(z, "Drop a name here")}
         <p class="desc">${!isCheck && !solved && hintStep(e.n) >= 3 ? highlight(e.desc, HINTS[e.n].pair.words) : esc(e.desc)}${solved ? `<span class="meta">Era ${e.n} · ${years(e)}</span>` : ""}</p>
         ${markHTML(z)}</div>`;
+    }).join("");
+  } else if (G.level === 4) {
+    rows = G.zones.map(z => {
+      const e = eraOf(+z.slice(1)), inBin = G.tokens.filter(t => G.place[t.id] === z);
+      return `<div class="bin" style="--era:var(--e${e.n})">
+        <div class="bin-tag"><b>ERA ${e.n}</b><span>${esc(e.name)}</span></div>
+        <div class="bin-drop" data-zone="${z}" role="button" tabindex="${G.done ? -1 : 0}" aria-label="Era ${e.n}, ${esc(e.name)}">${inBin.map(tokenHTML).join("") || `<span class="slot-hint">Drop traits here</span>`}</div>
+      </div>`;
     }).join("");
   } else if (G.level === 3) {
     const line = i => {
@@ -289,7 +314,8 @@ function renderGame() {
   const howto = [
     `Drag each <b>era name</b> onto the description it matches. You can also click a name, then click a description.`,
     `Drag each era onto its place on the timeline. The years are there to help. You can also click an era, then click a spot.`,
-    `Put a year on each line between eras. Each line is where one era ends and the next begins. <b>Some years in the pile are decoys</b> and belong on no line.`
+    `Put a year on each line between eras. Each line is where one era ends and the next begins. <b>Some years in the pile are decoys</b> and belong on no line.`,
+    `Drag each <b>trait</b> into the era it defines. An era can hold more than one trait, and some eras may get none this round. You can also click a trait, then click an era.`
   ][G.level - 1];
 
   let bar;
@@ -332,6 +358,7 @@ function caughtHTML() {
   return `<div class="caught"><p class="caught-head">Decoys you found</p>${caught.map(t => `<p>${decoyNote(t)}</p>`).join("")}</div>`;
 }
 function tipsHTML() {
+  if (G.level === 4) return `<div class="tips"><p><b>Stuck?</b> No trait uses a word from its era's name, so look for the meaning, not a matching word. Ask what the trait is about: who holds power, who belongs, how people live and work. Then ask when that changed.</p><p>The colored tags show which of our units the trait connects to. They don't tell you the era.</p></div>`;
   if (G.level === 3) return `<div class="tips"><p><b>Stuck?</b> Start with the first and last lines. Then ask of each year: did an era end or begin that year, or did something happen in the middle of one?</p><p>The decoys are years of real anchor events that happened inside an era. If you know what happened that year, you can rule it out.</p></div>`;
   const start = G.level === 1
     ? "Start with the one you're surest of. Each match you make leaves fewer choices for the rest."
@@ -352,7 +379,7 @@ function practiceCheck() {
     if (z === t.answer) G.locked[t.id] = true;
     else { wrong++; G.place[t.id] = null; G.missed[t.id] = true; if (t.decoy) (G.caught = G.caught || {})[t.id] = true; }
   });
-  const total = G.zones.length, right = G.tokens.filter(t => G.locked[t.id]).length;
+  const total = goal(), right = G.tokens.filter(t => G.locked[t.id]).length;
   if (right === total) {
     G.done = true;
     G.clean = G.checks === 1 && !G.hinted;
@@ -374,7 +401,7 @@ function practiceCheck() {
 function finishBar() {
   const need = CONFIG.CLEAN_RUNS_TO_UNLOCK, have = cleanRuns(G.level), next = LEVELS[G.level];
   let line1;
-  const all = G.zones.length;
+  const all = goal();
   if (G.clean) line1 = `<b>Clean run.</b> All ${all} right on the first check.`;
   else if (G.hinted) line1 = `<b>All ${all} in place.</b> You used hints, so this was a practice run. Try a round without hints for a clean run.`;
   else line1 = `<b>All ${all} in place</b> after ${G.checks} checks. A clean run needs them all right on the first check.`;
@@ -422,23 +449,33 @@ function checkIntro(level) {
   });
 }
 function submitCheck() {
-  const byZone = {};
+  const byZone = {}, byToken = {};
   let score = 0;
-  G.zones.forEach(z => {
-    const t = inZone(z), ok = !!t && t.answer === z;
-    if (ok) score++;
-    byZone[z] = { ok, got: t ? (t.year || t.era.n) : null };
-  });
+  if (isBins()) {
+    G.tokens.forEach(t => {
+      const ok = G.place[t.id] === t.answer;
+      if (ok) score++;
+      byToken[t.id] = { ok, got: G.place[t.id] ? +G.place[t.id].slice(1) : null };
+    });
+  } else {
+    G.zones.forEach(z => {
+      const t = inZone(z), ok = !!t && t.answer === z;
+      if (ok) score++;
+      byZone[z] = { ok, got: t ? (t.year || t.era.n) : null };
+    });
+  }
   const seconds = Math.round((Date.now() - G.startedAt) / 1000);
-  G.result = { byZone, score, total: G.zones.length, seconds, send: CONFIG.SHEET_URL ? "sending" : "none" };
+  G.result = { byZone, byToken, score, total: goal(), seconds, send: CONFIG.SHEET_URL ? "sending" : "none" };
   G.done = true; G.selected = null;
   renderGame(); window.scrollTo(0, 0);
-  const detail = G.level === 3
+  const detail = isBins()
+    ? (G.tokens.filter(t => !byToken[t.id].ok).map(t => `"${t.trait.text}": placed Era ${byToken[t.id].got}, belongs to Era ${t.era.n}`).join("; ") || "All right")
+    : G.level === 3
     ? G.zones.map(z => `${BOUNDARIES[+z.slice(1)]}: ${byZone[z].ok ? "right" : "placed " + byZone[z].got}`).join("; ")
     : G.zones.slice().sort().map(z => `Era ${z.slice(1)}: ${byZone[z].ok ? "right" : "placed Era " + byZone[z].got}`).join("; ");
   sendResult({
     teacher: G.who.teacher, student: G.who.name, hour: G.who.hour, level: G.level, levelName: LEVELS[G.level - 1].title,
-    score, total: G.zones.length, percent: Math.round((score / G.zones.length) * 100), seconds, detail,
+    score, total: goal(), percent: Math.round((score / goal()) * 100), seconds, detail,
     submittedAt: new Date().toISOString()
   }).then(s => { if (G && G.result) { G.result.send = s; renderGame(); } });
 }
@@ -461,7 +498,7 @@ function resultPanel() {
     <div class="result-grid"><div class="score">${r.score} / ${r.total}</div>
       <dl><dt>Name</dt><dd>${esc(G.who.name)}</dd><dt>Teacher</dt><dd>${esc(G.who.teacher)}</dd><dt>Hour</dt><dd>${esc(G.who.hour)}</dd><dt>Level</dt><dd>${G.level} · ${LEVELS[G.level - 1].title}</dd><dt>Time</dt><dd>${m}:${String(s).padStart(2, "0")}</dd></dl></div>
     ${note}
-    <p class="small" style="margin-top:12px">Each row below is marked. The ones you missed show the right answer.</p>
+    <p class="small" style="margin-top:12px">${isBins() ? "Each trait below is marked. The ones you missed show the era they belong to." : "Each row below is marked. The ones you missed show the right answer."}</p>
   </div>${rivers(r.send === "failed" ? "think" : "laptop")}</section>`;
 }
 
@@ -576,7 +613,7 @@ function renderTeacher() {
     <section class="panel has-rivers"><div><h2>Check links</h2>
       <p>Give students one of these links when it's time for a check. It skips the ladder and opens the check directly, even if the level is still locked for them.</p>
       <div class="teacher-list">${links}</div>
-      <p class="small" style="margin-top:10px">On your GitHub site, a check link is your site's address with #check-1 or #check-2 on the end.</p></div>${rivers("books")}</section>
+      <p class="small" style="margin-top:10px">On your GitHub site, a check link is your site's address with #check- and the level number on the end.</p></div>${rivers("books")}</section>
     <section class="panel"><h2>Results sheet</h2>
       <p>${CONFIG.SHEET_URL ? `Connected. Each submitted check goes to its teacher's sheet (${CONFIG.TEACHERS.map(t => esc(t.code)).join(", ")}).` : "Not connected yet. Students will see their score on screen. The README explains how to connect a Google Sheet in about five minutes."}</p></section>
     <section class="panel"><h2>This computer</h2>
@@ -642,7 +679,7 @@ function dropTarget(e) {
   const el = document.elementFromPoint(e.clientX, e.clientY);
   const t = el && el.closest("[data-zone],[data-bank]");
   if (!t) return null;
-  if (t.dataset.zone) { const occ = inZone(t.dataset.zone); if (occ && G.locked[occ.id]) return null; }
+  if (t.dataset.zone && !isBins()) { const occ = inZone(t.dataset.zone); if (occ && G.locked[occ.id]) return null; }
   return t;
 }
 function scrollLoop() {
