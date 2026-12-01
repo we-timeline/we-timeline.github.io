@@ -12,7 +12,8 @@ const CONFIG = {
   PREVIEW_OPEN_ALL: false,
   // Level 3: how many decoy years join the 10 real boundary years each round.
   DECOYS_PER_ROUND: 6,
-  // Level 4: how many traits a practice round uses (drawn from all eras). Checks use every trait.
+  // Level 4: how many traits a practice round uses. Rounds favor traits a student hasn't mastered yet.
+  // A trait is mastered once it's placed right on the first check. Checks and full rounds use every trait.
   TRAITS_PER_ROUND: 12,
   // Teachers and their hours. Students pick a teacher first, then one of that teacher's hours.
   // Each code must match a code in TEACHERS in apps-script/Code.gs. Update this list each school year.
@@ -28,9 +29,10 @@ const LEVELS = [
   { n: 1, title: "Pair", task: "Match each era's name to its description.", built: true },
   { n: 2, title: "Place", task: "Put the eras in order on the timeline, years given.", built: true },
   { n: 3, title: "Boundaries", task: "Put the years back on the lines between eras. Watch for decoys.", built: true },
-  { n: 4, title: "Traits", task: "Sort each defining trait into the era it belongs to.", built: false /* L4 */ },
-  { n: 5, title: "Events", task: "Place an anchor event in its era, then pick the trait it shows. Dates shown.", built: false },
-  { n: 6, title: "Events, no dates", task: "Same as Level 5, with no dates to lean on.", built: false },
+  // needs: clean runs that open the next level (default CLEAN_RUNS_TO_UNLOCK). On Level 4 only a full round counts.
+  { n: 4, title: "Traits", task: "Sort each defining trait into the era it belongs to.", built: false /* L4 */, needs: 1 },
+  { n: 5, title: "Events", task: "Place an anchor event in its era, then pick the trait it shows.", built: false },
+  { n: 6, title: "All events", task: "Every anchor event, including the ones near the lines between eras.", built: false },
   { n: 7, title: "Rebuild", task: "Rebuild the whole timeline from blank.", built: false }
 ];
 const FIRST = ERAS[0].start, LAST = ERAS[ERAS.length - 1].end, SPAN = LAST - FIRST;
@@ -60,14 +62,23 @@ function decoyNote(t) {
 // ===== SAVED PROGRESS (this computer only) =====
 const STORE_KEY = "we-timeline-progress-v1";
 function loadProgress() {
-  try { const p = JSON.parse(localStorage.getItem(STORE_KEY)); if (p && p.clean) return Object.assign({ misses: {}, refresh: {} }, p); } catch (e) {}
-  return { clean: {}, unlockAll: false, misses: {}, refresh: {} };
+  try { const p = JSON.parse(localStorage.getItem(STORE_KEY)); if (p && p.clean) return Object.assign({ misses: {}, refresh: {}, mastered: {} }, p); } catch (e) {}
+  return { clean: {}, unlockAll: false, misses: {}, refresh: {}, mastered: {} };
 }
 function saveProgress() { try { localStorage.setItem(STORE_KEY, JSON.stringify(progress)); } catch (e) {} }
 let progress = loadProgress();
 const cleanRuns = n => progress.clean[n] || 0;
+const need = n => (LEVELS[n - 1] && LEVELS[n - 1].needs) || CONFIG.CLEAN_RUNS_TO_UNLOCK;
+// Level 4 mastery is kept by trait text, so rewording a trait asks students to master it again.
+const masteredSet = () => new Set(progress.mastered[4] || []);
+const masteredCount = () => { const m = masteredSet(); return TRAITS.filter(t => m.has(t.text)).length; };
+const allMastered = () => masteredCount() === TRAITS.length;
+function meterHTML() {
+  const have = masteredCount(), all = TRAITS.length;
+  return `<span class="meter" role="img" aria-label="${have} of ${all} traits mastered"><i style="width:${(have / all) * 100}%"></i></span> <b>${have} of ${all}</b> traits mastered`;
+}
 const capped = n => !CONFIG.PREVIEW_OPEN_ALL && n > CONFIG.OPEN_UP_TO;
-const earned = n => n === 1 || progress.unlockAll || CONFIG.PREVIEW_OPEN_ALL || cleanRuns(n - 1) >= CONFIG.CLEAN_RUNS_TO_UNLOCK;
+const earned = n => n === 1 || progress.unlockAll || CONFIG.PREVIEW_OPEN_ALL || cleanRuns(n - 1) >= need(n - 1);
 // A level closed by two missed warm-ups stays closed until one new clean run of the level named.
 const refreshFor = n => { const r = progress.refresh[n]; return r && cleanRuns(r.level) <= r.base ? r : null; };
 const isOpen = n => !capped(n) && earned(n) && !refreshFor(n);
@@ -116,6 +127,7 @@ function route() {
     const n = +m[1];
     return n > 1 && !warmedUp[n] ? startWarmup(n) : startGame(n, "practice");
   }
+  if (h === "full-4" && built(4) && isOpen(4)) return !warmedUp[4] ? startWarmup(4, [], true) : startGame(4, "practice", null, true);
   if ((m = h.match(/^check-(\d)$/)) && built(+m[1])) return checkIntro(+m[1]);
   if (h === "teacher") return renderTeacher();
   renderHome();
@@ -137,9 +149,11 @@ function renderHome() {
     if (!l.built) status = "Coming later in the year.";
     else if (capped(l.n)) status = "Coming soon. Your teacher will open this level.";
     else if (r) { status = `Closed for a refresh. One clean run of Level ${r.level} reopens it.`; action = `<div><a class="btn ghost" href="#practice-${r.level}">Practice Level ${r.level}</a></div>`; }
-    else if (!open) status = `Opens after ${CONFIG.CLEAN_RUNS_TO_UNLOCK} clean runs of Level ${l.n - 1}. Now: ${cleanRuns(l.n - 1)} ${pips(cleanRuns(l.n - 1), CONFIG.CLEAN_RUNS_TO_UNLOCK)}`;
-    else status = `Clean runs: ${cleanRuns(l.n)} ${pips(Math.min(cleanRuns(l.n), CONFIG.CLEAN_RUNS_TO_UNLOCK), CONFIG.CLEAN_RUNS_TO_UNLOCK)}`;
-    if (open) action = `<div><a class="btn" href="#practice-${l.n}">Practice</a></div>`;
+    else if (!open && l.n === 5) status = `Opens after one clean full round of Level 4.`;
+    else if (!open) status = `Opens after ${need(l.n - 1)} clean runs of Level ${l.n - 1}. Now: ${cleanRuns(l.n - 1)} ${pips(cleanRuns(l.n - 1), need(l.n - 1))}`;
+    else if (l.n === 4) status = `${meterHTML()}<br>Full round: ${cleanRuns(4) ? "done" : allMastered() ? "ready" : "opens when all traits are mastered"}`;
+    else status = `Clean runs: ${cleanRuns(l.n)} ${pips(Math.min(cleanRuns(l.n), need(l.n)), need(l.n))}`;
+    if (open) action = `<div class="btn-row"><a class="btn" href="#practice-${l.n}">Practice</a>${l.n === 4 && allMastered() ? `<a class="btn ghost" href="#full-4">Full round</a>` : ""}</div>`;
     const isHere = here && here.n === l.n;
     const marker = isHere ? `<div class="here">${rivers("hike")}<span>You are here</span></div>` : "";
     return `<article class="rung ${open ? "" : "locked"} ${isHere ? "is-here" : ""}">${marker}<div class="num">${l.n}</div><h3>${l.title}</h3><p class="task">${l.task}</p><p class="status">${status}</p>${action}</article>`;
@@ -149,7 +163,7 @@ function renderHome() {
     <header class="mast ${fresh ? "greet" : ""}"><h1>WE</h1><p>A timeline of American history and where you are in it</p>${hello}</header>
     ${stripHTML()}
     <p class="strip-note">All 540 years, drawn to scale. Each colored block is one era, numbered in order. By the end of the year you'll be able to rebuild this whole strip: names, descriptions, years, defining traits, and anchor events.</p>
-    <div class="ladder-head"><h2>The ladder</h2><p>A <b>clean run</b> means every answer is right on your first check, with no hints. ${CONFIG.CLEAN_RUNS_TO_UNLOCK} clean runs open the next level. From Level 2 on, each practice session starts with a short warm-up on the earlier levels.</p></div>
+    <div class="ladder-head"><h2>The ladder</h2><p>A <b>clean run</b> means every answer is right on your first check, with no hints. ${CONFIG.CLEAN_RUNS_TO_UNLOCK} clean runs open the next level (on Level 4, one clean round of every trait). From Level 2 on, each practice session starts with a short warm-up on the earlier levels.</p></div>
     <section class="ladder">${rungs}</section>
     <footer class="foot"><span>Progress is saved on this computer.</span><a href="#teacher">Teacher tools</a></footer>`;
 }
@@ -157,12 +171,15 @@ function renderHome() {
 // ===== GAME STATE =====
 // tokens: things students move. zones: places they go. place[tokenId] = zoneId or null (the pile).
 let G = null;
-function startGame(level, mode, who) {
+function startGame(level, mode, who, full) {
   W = null;
   let tokens, zones;
   if (level === 4) {
     const pool = TRAITS.map((t, i) => ({ id: "t" + i, trait: t, era: eraOf(t.era), answer: "e" + t.era }));
-    tokens = mode === "check" ? shuffle(pool) : shuffle(pool).slice(0, CONFIG.TRAITS_PER_ROUND);
+    const m = masteredSet();
+    // Unmastered traits come first, then mastered ones fill the round.
+    tokens = mode === "check" || full ? shuffle(pool)
+      : shuffle([...shuffle(pool.filter(p => !m.has(p.trait.text))), ...shuffle(pool.filter(p => m.has(p.trait.text)))].slice(0, CONFIG.TRAITS_PER_ROUND));
     zones = ERAS.map(e => "e" + e.n);
   } else if (level === 3) {
     const decoys = shuffle(DECOY_POOL).slice(0, CONFIG.DECOYS_PER_ROUND);
@@ -176,7 +193,7 @@ function startGame(level, mode, who) {
   }
   G = { level, mode, tokens, zones, place: {}, locked: {}, missed: {}, selected: null, checks: 0, done: false,
         who: who || null, startedAt: Date.now(), result: null, msg: "",
-        hints: {}, openHint: null, hinted: false };
+        hints: {}, openHint: null, hinted: false, full: !!full };
   tokens.forEach(t => (G.place[t.id] = null));
   renderGame();
 }
@@ -334,7 +351,7 @@ function renderGame() {
 
   app.innerHTML = `
     <nav class="topbar">
-      <div class="where"><h2>Level ${L.n} · ${L.title}</h2><span class="mode ${isCheck ? "check" : ""}">${isCheck ? "Check" : "Practice"}</span></div>
+      <div class="where"><h2>Level ${L.n} · ${L.title}</h2><span class="mode ${isCheck ? "check" : ""}">${isCheck ? "Check" : G.full ? "Full round" : "Practice"}</span></div>
       ${isCheck && !G.done ? `<span class="small">${esc(G.who.name)} · ${esc(G.who.teacher)} · ${esc(G.who.hour)}</span>` : `<a class="back" href="#">← All levels</a>`}
     </nav>
     ${G.done && isCheck ? resultPanel() : `<p class="howto">${howto}</p>`}
@@ -348,7 +365,12 @@ function renderGame() {
 
   const cb = document.getElementById("check-btn"); if (cb) cb.onclick = practiceCheck;
   const sb = document.getElementById("submit-btn"); if (sb) sb.onclick = submitCheck;
-  document.querySelectorAll("[data-go]").forEach(b => (b.onclick = () => b.dataset.go === "again" ? startGame(G.level, "practice") : go("")));
+  document.querySelectorAll("[data-go]").forEach(b => (b.onclick = () => {
+    const g = b.dataset.go;
+    if (g === "again") startGame(G.level, "practice");
+    else if (g === "full") { startGame(G.level, "practice", null, true); window.scrollTo(0, 0); }
+    else go("");
+  }));
   if (G.selected) { const s = document.querySelector(`[data-token="${G.selected}"]`); if (s) s.focus({ preventScroll: true }); }
 }
 
@@ -358,7 +380,7 @@ function caughtHTML() {
   return `<div class="caught"><p class="caught-head">Decoys you found</p>${caught.map(t => `<p>${decoyNote(t)}</p>`).join("")}</div>`;
 }
 function tipsHTML() {
-  if (G.level === 4) return `<div class="tips"><p><b>Stuck?</b> No trait uses a word from its era's name, so look for the meaning, not a matching word. Ask what the trait is about: who holds power, who belongs, how people live and work. Then ask when that changed.</p><p>The colored tags show which of our units the trait connects to. They don't tell you the era.</p></div>`;
+  if (G.level === 4) return `<div class="tips"><p class="meter-line">${G.full ? `<b>Full round:</b> all ${TRAITS.length} traits. Get every one right on your first check to finish Level 4.` : meterHTML() + `. Each round favors traits you haven't mastered yet. A trait is mastered when you place it right on your first check.`}</p><p><b>Stuck?</b> No trait uses a word from its era's name, so look for the meaning, not a matching word. Ask what the trait is about: who holds power, who belongs, how people live and work. Then ask when that changed.</p><p>The colored tags show which of our units the trait connects to. They don't tell you the era.</p></div>`;
   if (G.level === 3) return `<div class="tips"><p><b>Stuck?</b> Start with the first and last lines. Then ask of each year: did an era end or begin that year, or did something happen in the middle of one?</p><p>The decoys are years of real anchor events that happened inside an era. If you know what happened that year, you can rule it out.</p></div>`;
   const start = G.level === 1
     ? "Start with the one you're surest of. Each match you make leaves fewer choices for the rest."
@@ -379,41 +401,73 @@ function practiceCheck() {
     if (z === t.answer) G.locked[t.id] = true;
     else { wrong++; G.place[t.id] = null; G.missed[t.id] = true; if (t.decoy) (G.caught = G.caught || {})[t.id] = true; }
   });
+  if (G.level === 4 && G.checks === 1) {
+    const before = masteredCount(), m = masteredSet();
+    G.tokens.forEach(t => { if (G.locked[t.id]) m.add(t.trait.text); });
+    progress.mastered[4] = [...m]; saveProgress();
+    G.newlyMastered = masteredCount() - before;
+  }
   const total = goal(), right = G.tokens.filter(t => G.locked[t.id]).length;
   if (right === total) {
     G.done = true;
     G.clean = G.checks === 1 && !G.hinted;
+    // On Level 4, only a clean full round counts toward opening the next level.
+    if (G.clean && G.level === 4 && !G.full) { G.cleanRound = true; G.clean = false; }
     if (G.clean) {
       progress.clean[G.level] = cleanRuns(G.level) + 1;
       Object.keys(progress.refresh).forEach(n => { if (progress.refresh[n].level === G.level) { delete progress.refresh[n]; progress.misses[n] = 0; G.reopened = +n; } });
       saveProgress();
       // Did this clean run just open the next level? That's the biggest moment in the app.
       const nx = LEVELS[G.level];
-      G.opened = !!(nx && nx.built && !capped(nx.n) && cleanRuns(G.level) === CONFIG.CLEAN_RUNS_TO_UNLOCK);
+      G.opened = !!(nx && nx.built && !capped(nx.n) && cleanRuns(G.level) === need(G.level));
     }
   } else {
     G.msg = `<b>${right} of ${total} right.</b> ${wrong === 1 ? "The other one went" : `The other ${wrong} went`} back to the pile.`;
   }
   G.selected = null;
   renderGame();
-  if (G.clean) confetti(G.opened || G.reopened);
+  if (G.clean || G.cleanRound) confetti(G.opened || G.reopened || (G.clean && G.level === 4));
 }
 function finishBar() {
-  const need = CONFIG.CLEAN_RUNS_TO_UNLOCK, have = cleanRuns(G.level), next = LEVELS[G.level];
+  if (G.level === 4) return traitsFinishBar();
+  const need_ = need(G.level), have = cleanRuns(G.level), next = LEVELS[G.level];
   let line1;
   const all = goal();
   if (G.clean) line1 = `<b>Clean run.</b> All ${all} right on the first check.`;
   else if (G.hinted) line1 = `<b>All ${all} in place.</b> You used hints, so this was a practice run. Try a round without hints for a clean run.`;
   else line1 = `<b>All ${all} in place</b> after ${G.checks} checks. A clean run needs them all right on the first check.`;
-  let line2 = `Clean runs on this level: ${have} ${pips(Math.min(have, need), need)}`;
+  let line2 = `Clean runs on this level: ${have} ${pips(Math.min(have, need_), need_)}`;
   if (G.reopened) line2 += ` <b>Level ${G.reopened} is open again.</b>`;
   else if (G.opened) line2 += ` <b>You opened Level ${next.n}!</b>`;
-  else if (next && next.built && have >= need && !capped(next.n)) line2 += ` Level ${next.n} is open.`;
+  else if (next && next.built && have >= need_ && !capped(next.n)) line2 += ` Level ${next.n} is open.`;
   // Jump and cheer only ever appear here, so students learn what they mean.
   const unlock = G.clean && (G.opened || G.reopened);
   const guide = G.clean ? rivers(unlock ? "cheer" : "jump", "big") : rivers(G.hinted ? "write" : "books");
   return `<div class="actionbar ${G.clean ? "celebrate" : ""} ${unlock ? "unlock" : ""}">${guide}<p class="msg" aria-live="polite">${line1}<br>${line2}</p>
     <div class="btn-row"><button class="btn" data-go="again">Play again</button><button class="btn ghost" data-go="home">All levels</button></div></div>`;
+}
+
+function traitsFinishBar() {
+  const all = goal(), next = LEVELS[4];
+  let line1, line2, buttons = `<button class="btn" data-go="again">Play again</button>`, pose;
+  if (G.full && G.clean) {
+    line1 = `<b>Clean full round.</b> All ${all} traits right on the first check. You've finished Level 4.`;
+    line2 = next.built && !capped(next.n) ? `<b>Level ${next.n} is open.</b>` : `Level ${next.n} opens later in the year.`;
+    pose = "cheer";
+  } else if (G.full) {
+    line1 = `<b>All ${all} in place</b> after ${G.checks} checks. The full round needs every trait right on the first check.`;
+    line2 = `Try the full round again when you're ready.`;
+    buttons = `<button class="btn" data-go="full">Full round again</button><button class="btn ghost" data-go="again">Practice round</button>`;
+    pose = "books";
+  } else {
+    line1 = G.cleanRound ? `<b>Clean round.</b> All ${all} right on the first check.` : `<b>All ${all} in place</b> after ${G.checks} checks.`;
+    if (G.newlyMastered) line1 += ` ${G.newlyMastered === 1 ? "One new trait" : G.newlyMastered + " new traits"} mastered.`;
+    line2 = allMastered() ? `${meterHTML()}. <b>You're ready for the full round:</b> all ${TRAITS.length} traits, right on the first check.` : meterHTML() + ".";
+    if (allMastered()) buttons = `<button class="btn" data-go="full">Start the full round</button><button class="btn ghost" data-go="again">Practice round</button>`;
+    pose = G.cleanRound ? "jump" : "books";
+  }
+  return `<div class="actionbar ${G.clean || G.cleanRound ? "celebrate" : ""}">${rivers(pose, G.clean || G.cleanRound ? "big" : "")}<p class="msg" aria-live="polite">${line1}<br>${line2}</p>
+    <div class="btn-row">${buttons}<button class="btn ghost" data-go="home">All levels</button></div></div>`;
 }
 
 // ===== CHECK MODE: one try, no feedback until submit =====
@@ -518,9 +572,9 @@ function warmupSteps(n, e) {
   if (n === 3) return [name, desc];
   return [start, name, desc];
 }
-function startWarmup(n, avoid = []) {
+function startWarmup(n, avoid = [], full = false) {
   G = null;
-  W = { level: n, idx: 0, items: shuffle(ERAS.filter(e => !avoid.includes(e.n))).slice(0, WARMUP_ERAS).map(e => ({ era: e, steps: warmupSteps(n, e) })), done: false };
+  W = { level: n, full, idx: 0, items: shuffle(ERAS.filter(e => !avoid.includes(e.n))).slice(0, WARMUP_ERAS).map(e => ({ era: e, steps: warmupSteps(n, e) })), done: false };
   renderWarmup();
 }
 function anchorHTML(n, e) {
@@ -588,9 +642,9 @@ function renderWarmupResult() {
     <nav class="topbar"><div class="where"><h2>Level ${n} · Warm-up</h2></div><a class="back" href="#">← All levels</a></nav>
     <section class="panel has-rivers"><div>${body}<div class="btn-row" style="margin-top:16px">${buttons}</div></div>${rivers(pose)}</section>`;
   const go2 = document.getElementById("wu-go");
-  if (go2) go2.onclick = () => startGame(n, "practice");
+  if (go2) go2.onclick = () => startGame(n, "practice", null, W.full);
   const again = document.getElementById("wu-again");
-  if (again) again.onclick = () => { startWarmup(n, W.items.map(it => it.era.n)); window.scrollTo(0, 0); };
+  if (again) again.onclick = () => { startWarmup(n, W.items.map(it => it.era.n), W.full); window.scrollTo(0, 0); };
 }
 document.addEventListener("click", e => {
   const b = e.target.closest("[data-wu]");
@@ -629,7 +683,7 @@ function renderTeacher() {
   document.getElementById("unlock-btn").onclick = () => { progress.unlockAll = !progress.unlockAll; saveProgress(); renderTeacher(); document.getElementById("teacher-msg").textContent = progress.unlockAll ? "Every built level is open on this computer." : "Levels lock again until clean runs open them."; };
   const reset = document.getElementById("reset-btn");
   reset.onclick = () => {
-    if (reset.dataset.armed) { progress = { clean: {}, unlockAll: false, misses: {}, refresh: {} }; saveProgress(); renderTeacher(); document.getElementById("teacher-msg").textContent = "Progress reset on this computer."; return; }
+    if (reset.dataset.armed) { progress = { clean: {}, unlockAll: false, misses: {}, refresh: {}, mastered: {} }; saveProgress(); renderTeacher(); document.getElementById("teacher-msg").textContent = "Progress reset on this computer."; return; }
     reset.dataset.armed = "1"; reset.textContent = "Click again to reset";
   };
 }

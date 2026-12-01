@@ -10,8 +10,8 @@ A practice-and-check app for the "WE" American history timeline booklet. Student
 | 2 · Place | Put the eras in order on the timeline, years given | Built, open |
 | 3 · Boundaries | Put the years back on the lines between eras, with decoy years | Built, open |
 | 4 · Traits | Sort each defining trait into its era | Built, hidden until the traits are final |
-| 5 · Events | Place an anchor event in its era, then pick the trait it shows (dates shown) | Later |
-| 6 · Events, no dates | Same as Level 5, with no dates | Later |
+| 5 · Events | Place an anchor event in its era, then pick the trait it shows (no dates on the cards) | Later |
+| 6 · All events | Every anchor event, including the ones near the lines between eras | Later |
 | 7 · Rebuild | Rebuild the whole timeline from blank | Later |
 
 All 69 anchor events are already in `data.js`, so Levels 5–7 can be built on the same data.
@@ -20,7 +20,9 @@ All 69 anchor events are already in `data.js`, so Levels 5–7 can be built on t
 
 - The traits live in `TRAITS` near the bottom of `data.js`. They are a **draft**. Rule: no trait uses a word from its era's name, so it can't be matched by keyword.
 - A trait can carry a unit tag (`DEMOCRACY`, `EQUALITY`, `POWER`). Tag colors are in `THEMES` and match the booklet's unit lanes.
-- Practice rounds use `TRAITS_PER_ROUND` traits (12) drawn from all eras. Checks use every trait.
+- Practice rounds use `TRAITS_PER_ROUND` traits (12), favoring traits the student hasn't mastered yet. A trait is mastered once it's placed right on the first check of a round. Students see a meter ("18 of 30 traits mastered").
+- Once all traits are mastered, a **full round** opens: every trait at once. One clean full round finishes Level 4 and opens Level 5. Clean 12-trait rounds don't count toward opening the next level.
+- Checks use every trait.
 - Level 4 is built but hidden from students. To open it: in `app.js`, change `built: false /* L4 */` to `built: true` on the Level 4 line, then raise `OPEN_UP_TO` to 4.
 - The warm-up before Level 4 chains start year, then name, then description for three eras.
 
