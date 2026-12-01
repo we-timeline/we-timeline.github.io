@@ -7,7 +7,7 @@ const CONFIG = {
   CLEAN_RUNS_TO_UNLOCK: 2,
   // Students can reach levels up to this number. Higher levels show "Coming soon" even if earned.
   // Raise it when you're ready to start the next level. Check links work regardless.
-  OPEN_UP_TO: 2,
+  OPEN_UP_TO: 3,
   // Opens every level for everyone. Only for trying out levels; keep false for students.
   PREVIEW_OPEN_ALL: false,
   // Level 3: how many decoy years join the 10 real boundary years each round.
